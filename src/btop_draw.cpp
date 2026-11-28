@@ -826,7 +826,9 @@ namespace Mem {
 				for (int i = 0; const auto& [name, ignored] : mem.disks) {
 					if (i * 2 > height - 2) break;
 					
-					bool big_d = show_io_stat and cmp_less_equal(mem.disks.size() * 3 + disk_ios, height - 1);
+					//? Must match the condition used when drawing the "Used" line below, otherwise
+					//? disk_meters_used.at() throws "key not found" when show_io_stat is false (#48)
+					bool big_d = cmp_less_equal(mem.disks.size() * 3 + (show_io_stat ? disk_ios : 0), height - 1);
 					if (big_d) disk_meters_used[name] = Draw::Meter{disk_meter, "used"};
 					 disk_meters_free[name] = Draw::Meter{disk_meter, (big_d ? "free" : "cpu"), not big_d};
 				}
