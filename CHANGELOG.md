@@ -1,3 +1,7 @@
+## v1.0.6
+
+* Fixed: Crash on start (`Exception in runner thread -> Mem:: -> key not found`) when `show_disks = True` and `show_io_stat = False`. The disk "Used" meters were only created when `show_io_stat` was enabled but drawn whenever the mem box had room for them; both now use the same condition. Fixes aristocratos/btop4win#48 (alternative to aristocratos/btop4win#68, which hides the "Used" line instead)
+
 ## v1.0.5
 * Updated: LibreHardwareMonitor to latest version (0.9.4)
 * Added: Better detection of GPU total memory
