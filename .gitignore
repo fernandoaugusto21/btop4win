@@ -48,3 +48,8 @@ Win32
 
 packages
 external
+# btop4win-sensors (.NET bridge)
+sensors/bin/
+sensors/obj/
+sensors/packages/
+sensors/publish/
