@@ -93,4 +93,6 @@ CPU	Temperature	43	/lpc/nct6799d/0/temperature/22
 CPU Fan	Fan	2406.417	/lpc/nct6799d/0/fan/1
 ```
 
-Decimal separator is always `.`; a sensor without a reading has an empty value.
+Decimal separator is always `.`; a sensor without a reading has an empty value. Values are LibreHardwareMonitor's raw
+ones: `Data` and `SmallData` are in **bytes** (LibreHardwareMonitor #2533; released versions up to 0.9.6 and the
+LHM-CppExport DLL use GB/MB instead).

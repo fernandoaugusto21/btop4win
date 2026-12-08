@@ -60,7 +60,8 @@ namespace Config {
 								"#* Conflicting keys for h:\"help\" and k:\"kill\" is accessible while holding shift."},
 
 		{"enable_ohmr",			"#* Enables monitoring of CPU temps, accurate CPU clock and GPU via Libre Hardware Monitor.\n"
-								"#* Needs the my DLL's from (https://github.com/aristocratos/LHM-CppExport) installed in same folder as btop4win.exe."},
+								"#* Uses the btop4win-sensors bridge when it is running (btop4win itself needs no admin, see sensors/README.md),\n"
+								"#* otherwise, in *-LHM builds, the DLL's from (https://github.com/aristocratos/LHM-CppExport) next to btop4win.exe."},
 
 		{"show_gpu",			"#* Also show gpu stats in cpu and mem box. Needs Libre Hardware Monitor Report enabled."},
 
