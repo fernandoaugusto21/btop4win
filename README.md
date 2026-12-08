@@ -168,6 +168,14 @@ Also needs a UTF8 locale and a font that covers:
 
 * Recommended: [The new Windows Terminal](https://github.com/microsoft/terminal)
 
+### Hardware sensors without running elevated
+
+CPU temperatures, accurate CPU clock, GPU stats and the motherboard `sensors` section (Super I/O temperatures,
+voltages and fans, DIMM temperatures) come from LibreHardwareMonitor, which needs administrator rights. Instead of
+running btop4win elevated, install the [btop4win-sensors](sensors/README.md) bridge: a small companion started at logon
+by a scheduled task with highest privileges, which publishes the readings to shared memory that btop4win reads as a
+normal user. When the bridge is not running, `*-LHM` builds fall back to the in-process LHM DLL.
+
 ### **Notice (Text rendering issues)**
 
 * If you are having problems with the characters in the graphs not looking like they do in the screenshots, it's likely a problem with your font not having support for some characters used (braille characters etc.).
