@@ -977,7 +977,41 @@ namespace Mem {
 
 				}
 			}
-			if (cy < height - 2) out += Mv::to(y+1+cy, x+1+cx) + divider;
+			if (cy < height - 2) {
+				out += Mv::to(y+1+cy, x+1+cx) + divider;
+
+				//? Motherboard sensors in the rows left below the disks
+				const int rows = height - 3 - cy;
+				if (not mem.board.empty() and rows > 0) {
+					const auto& temp_scale = Config::getS("temp_scale");
+					out += Mv::to(y+1+cy, x+cx+2) + Theme::c("div_line") + Symbols::title_left + Theme::c("title") + Fx::b + "sensors"
+						+ Fx::ub + Theme::c("div_line") + Symbols::title_right;
+					const int cols = (disks_width >= 40 and cmp_greater(mem.board.size(), rows)) ? 2 : 1;
+					const int col_w = disks_width / cols;
+					const int val_w = 9;
+					for (size_t i = 0; i < mem.board.size(); i++) {
+						const int row = i / cols, col = i % cols;
+						if (row >= rows) break;
+						const auto& s = mem.board.at(i);
+						string value, color = Theme::c("main_fg");
+						if (s.type == "Temperature") {
+							const long long celsius = std::llround(s.value);
+							const auto [temp, unit] = celsius_to(celsius, temp_scale);
+							value = to_string(temp) + unit;
+							color = Theme::g("temp").at(clamp(celsius, 0ll, 100ll));
+						}
+						else if (s.type == "Voltage") {
+							char buf[32];
+							snprintf(buf, sizeof(buf), "%.3fV", s.value);
+							value = buf;
+						}
+						else
+							value = to_string(std::llround(s.value)) + "rpm";
+						out += Mv::to(y+2+cy+row, x+1+cx + col * col_w) + Theme::c("main_fg") + ' '
+							+ ljust(s.name, col_w - val_w - 2, true) + color + rjust(value, val_w, true);
+					}
+				}
+			}
 		}
 
 

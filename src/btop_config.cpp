@@ -161,6 +161,12 @@ namespace Config {
 
 		{"show_io_stat", 		"#* Toggles if io activity % (disk busy time) should be shown in regular disk usage view."},
 
+		{"show_board_sensors",	"#* Show motherboard temperatures, voltages and fans in the rows left free below the disks.\n"
+								"#* Needs a sensor source (btop4win-sensors bridge or LHM build) and show_disks."},
+
+		{"board_sensors",		"#* Comma separated sensor names to show, in that order, e.g. \"CPU, Motherboard, DIMM #1, +12V, CPU Fan\".\n"
+								"#* Empty shows every named temperature and voltage plus the spinning fans."},
+
 		{"io_mode", 			"#* Toggles io mode for disks, showing big graphs for disk read/write speeds."},
 
 		{"io_graph_combined", 	"#* Set to True to show combined read/write io graphs in io mode."},
@@ -199,6 +205,7 @@ namespace Config {
 		{"cpu_graph_lower", "gpu"},
 		{"selected_gpu", "Auto"},
 		{"temp_scale", "celsius"},
+		{"board_sensors", ""},
 		{"clock_format", "%X"},
 		{"custom_cpu_name", ""},
 		{"disks_filter", ""},
@@ -241,6 +248,7 @@ namespace Config {
 		{"show_disks", true},
 		{"only_physical", true},
 		{"show_io_stat", true},
+		{"show_board_sensors", true},
 		{"io_mode", false},
 		{"base_10_sizes", false},
 		{"io_graph_combined", false},

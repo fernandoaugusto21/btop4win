@@ -499,6 +499,12 @@ namespace Cpu {
 						}
 					}
 					else {
+						//? Motherboard sensors: Super I/O temperatures, voltages and fans, plus DIMM temperatures
+						if ((cur_id == "SuperIO" or (cur_id == "Memory" and linevec.front().starts_with("DIMM #")))
+							and not linevec.at(2).empty()
+							and (linevec.at(1) == "Temperature" or linevec.at(1) == "Voltage" or linevec.at(1) == "Fan")) {
+							stats.Board.push_back({linevec.front(), linevec.at(1), std::stod(linevec.at(2))});
+						}
 						//? Cpu clock - using highest found value because an average of all cores doesn't do well on systems with efficiency cores
 						if ((linevec.front().starts_with("CPU Core") or linevec.front().starts_with("Core #")) and linevec.at(1) == "Clock") {
 							int clock = std::stoi(linevec.at(2));
@@ -1457,12 +1463,47 @@ namespace Mem {
 		return static_cast<int64_t>(memstat.ullTotalPhys);
 	}
 
+	//* Picks the board sensors to show: the comma separated names in <wanted>, in that order, or when empty every named
+	//* temperature and voltage plus the spinning fans (generic channels like "Temperature #3" are skipped).
+	vector<Cpu::BoardSensor> select_board_sensors(const vector<Cpu::BoardSensor>& all, const string& wanted) {
+		vector<Cpu::BoardSensor> out;
+		if (wanted.empty()) {
+			for (const string type : {"Temperature", "Voltage", "Fan"}) {
+				for (const auto& s : all) {
+					if (s.type != type) continue;
+					if (s.name.starts_with("Temperature #") or s.name.starts_with("Voltage #") or s.name.starts_with("Fan #")) continue;
+					if (s.type == "Fan" and s.value < 1) continue;
+					out.push_back(s);
+				}
+			}
+			return out;
+		}
+		for (auto name : ssplit(wanted, ',')) {
+			while (not name.empty() and name.front() == ' ') name.erase(0, 1);
+			while (not name.empty() and name.back() == ' ') name.pop_back();
+			if (auto it = rng::find_if(all, [&](const auto& s) { return s.name == name; }); it != all.end())
+				out.push_back(*it);
+		}
+		return out;
+	}
+
 	auto collect(const bool no_update) -> mem_info& {
 		if (Runner::stopping or (no_update and not current_mem.percent.at("used").empty())) return current_mem;
 		
 		auto& show_swap = Config::getB("show_page");
 		auto& show_disks = Config::getB("show_disks");
 		auto& mem = current_mem;
+
+		if (Cpu::has_OHMR and show_disks and Config::getB("show_board_sensors")) {
+			vector<Cpu::BoardSensor> board;
+			{
+				std::lock_guard lck(Cpu::OHMRmutex);
+				board = Cpu::OHMRrawStats.Board;
+			}
+			mem.board = select_board_sensors(board, Config::getS("board_sensors"));
+		}
+		else
+			mem.board.clear();
 
 		if (Cpu::has_OHMR and Cpu::has_gpu and Config::getB("show_gpu")) {
 			std::lock_guard lck(Cpu::OHMRmutex);

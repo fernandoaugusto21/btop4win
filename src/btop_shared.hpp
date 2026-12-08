@@ -99,10 +99,18 @@ namespace Cpu {
 		string clock_mhz;
 	};
 
+	//* Motherboard sensor (Super I/O temperature, voltage or fan, or a DIMM temperature)
+	struct BoardSensor {
+		string name;
+		string type;
+		double value = 0;
+	};
+
 	struct OHMRraw {
 		unordered_flat_map<string, GpuRaw> GPUS;
 		vector<int> CPU;
 		int CpuClock = 0;
+		vector<BoardSensor> Board;
 	};
 
 	struct cpu_info {
@@ -159,6 +167,7 @@ namespace Mem {
 		unordered_flat_map<string, disk_info> disks;
 		vector<string> disks_order;
 		bool pagevirt = false;
+		vector<Cpu::BoardSensor> board;
 	};
 
 	//* Collect mem & disks stats
