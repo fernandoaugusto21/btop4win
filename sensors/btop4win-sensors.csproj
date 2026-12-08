@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>btop4win-sensors</AssemblyName>
+    <RootNamespace>Btop4winSensors</RootNamespace>
+    <Version>0.1.0</Version>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SelfContained>false</SelfContained>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- LibreHardwareMonitorLib built from fernandoaugusto21/LibreHardwareMonitor (upstream master + extra board support).
+         Fetch it into ./packages with get-lhm.ps1; switch back to the nuget.org package once upstream ships the fixes. -->
+    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.7-f21.1" />
+  </ItemGroup>
+
+</Project>

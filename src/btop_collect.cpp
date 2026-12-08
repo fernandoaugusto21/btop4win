@@ -69,6 +69,111 @@ tab-size = 4
 	_declspec(dllexport) std::string FetchLHMReport();
 #endif
 
+#include <atomic>
+#include <cstring>
+
+//* Where Libre Hardware Monitor style sensor text comes from: the in-process LHM DLL (*-LHM builds) or the
+//* btop4win-sensors bridge, an elevated companion that publishes the same text to shared memory (see sensors/README.md).
+namespace Sensors {
+	enum class Source { none, lhm, bridge };
+	Source source = Source::none;
+
+	namespace Bridge {
+		constexpr const wchar_t* name = L"Global\\btop4win-sensors";
+		constexpr uint32_t magic = 0x4E535442; // "BTSN"
+		constexpr uint32_t layout = 1;
+		constexpr size_t header = 64, values_cap = 512 * 1024, report_cap = 512 * 1024;
+		constexpr size_t total = header + values_cap + report_cap;
+
+		HANDLE mapping = nullptr;
+		const uint8_t* view = nullptr;
+
+		bool open() {
+			if (view != nullptr) return true;
+			mapping = OpenFileMappingW(FILE_MAP_READ, FALSE, name);
+			if (mapping == nullptr) return false;
+			view = static_cast<const uint8_t*>(MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, total));
+			if (view == nullptr) {
+				CloseHandle(mapping);
+				mapping = nullptr;
+				return false;
+			}
+			return true;
+		}
+
+		template <typename T> T field(size_t offset) {
+			T v;
+			std::memcpy(&v, view + offset, sizeof(T));
+			return v;
+		}
+
+		//* Copies a consistent, fresh snapshot (seqlock: the sequence is odd while the publisher writes).
+		bool read(std::string* values, std::string* report) {
+			if (not open()) return false;
+			auto seq = reinterpret_cast<const volatile uint64_t*>(view + 8);
+			for (int attempt = 0; attempt < 50; attempt++) {
+				const uint64_t s1 = *seq;
+				if (s1 & 1) { Sleep(1); continue; }
+				std::atomic_thread_fence(std::memory_order_acquire);
+				if (field<uint32_t>(0) != magic or field<uint32_t>(4) != layout) return false;
+				const int64_t updated = field<int64_t>(16);
+				const uint32_t interval = field<uint32_t>(24);
+				const size_t vlen = std::min<size_t>(field<uint32_t>(32), values_cap);
+				const size_t rlen = std::min<size_t>(field<uint32_t>(36), report_cap);
+				if (values != nullptr) values->assign(reinterpret_cast<const char*>(view + header), vlen);
+				if (report != nullptr) report->assign(reinterpret_cast<const char*>(view + header + values_cap), rlen);
+				std::atomic_thread_fence(std::memory_order_acquire);
+				if (*seq != s1) continue;
+
+				FILETIME ft;
+				GetSystemTimeAsFileTime(&ft);
+				const int64_t now = (static_cast<int64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+				const int64_t age_ms = (now - updated) / 10000;
+				return updated != 0 and age_ms <= std::max<int64_t>(5000, static_cast<int64_t>(interval) * 5);
+			}
+			return false;
+		}
+	}
+
+	std::string fetchValues() {
+		std::string out;
+		if (source == Source::bridge) {
+			if (not Bridge::read(&out, nullptr)) out.clear();
+		}
+	#ifdef LHM_Enabled
+		else if (source == Source::lhm) out = FetchLHMValues();
+	#endif
+		return out;
+	}
+
+	std::string fetchReport() {
+		std::string out;
+		if (source == Source::bridge) {
+			if (not Bridge::read(nullptr, &out)) out.clear();
+		}
+	#ifdef LHM_Enabled
+		else if (source == Source::lhm) out = FetchLHMReport();
+	#endif
+		return out;
+	}
+
+	//* Data/SmallData sensor value in bytes: the bridge publishes bytes (LibreHardwareMonitor >= #2533),
+	//* the LHM-CppExport DLL rounds the old LHM convention of MiB.
+	long long dataBytes(const std::string& value) {
+		if (source == Source::bridge) return std::llround(std::stod(value));
+		return std::stoll(value) << 20ll;
+	}
+
+	const char* sourceName() {
+		switch (source) {
+			case Source::bridge: return "btop4win-sensors";
+			case Source::lhm: return "Libre Hardware Monitor";
+			default: return "none";
+		}
+	}
+}
+
+
 using std::ifstream, std::numeric_limits, std::streamsize, std::round, std::max, std::min;
 using std::clamp, std::string_literals::operator""s, std::cmp_equal, std::cmp_less, std::cmp_greater;
 namespace fs = std::filesystem;
@@ -299,7 +404,6 @@ namespace Cpu {
 
 	//* Collects Cpu, Motherboard and Gpu information from Libre Hardware Monitor using LHM-CPPdll (https://github.com/aristocratos/LHM-CppExport)
 	void OHMR_collect() {
-	#ifdef LHM_Enabled
 		static bool ohmr_init = true;
 		while (not Global::quitting and has_OHMR) {
 			if (not OHMR_wait()) continue;
@@ -307,10 +411,15 @@ namespace Cpu {
 			auto timeStart = time_micros();
 			
 			//? Fetch sensors values
-			auto outvec = ssplit(FetchLHMValues(), '\n');
+			auto outvec = ssplit(Sensors::fetchValues(), '\n');
 
+			if (outvec.empty() and Sensors::source == Sensors::Source::bridge and not ohmr_init) {
+				//? Publisher restarting or stalled: keep the last values and try again next cycle
+				OHMRTimer = time_micros() - timeStart;
+				continue;
+			}
 			if (outvec.empty()) {
-				Logger::error("Libre Hardware Monitor found no sensors. Disabling CPU clock/temp monitoring and GPU monitoring.");
+				Logger::error(std::string(Sensors::sourceName()) + " found no sensors. Disabling CPU clock/temp monitoring and GPU monitoring.");
 				has_OHMR = false;
 				return;
 			}
@@ -358,7 +467,7 @@ namespace Cpu {
 						if (linevec.front().starts_with("GPU Core")) {
 							//? Gpu clock
 							if (linevec.at(1) == "Clock") {
-								gpus[gpu_name].clock_mhz = linevec.at(2) + " Mhz";
+								gpus[gpu_name].clock_mhz = to_string((long long)std::round(std::stod(linevec.at(2)))) + " Mhz";
 							}
 							//? Gpu temp
 							else if (linevec.at(1) == "Temperature") {
@@ -376,20 +485,26 @@ namespace Cpu {
 						}
 						//? Gpu mem used
 						else if (linevec.front().starts_with("GPU Memory Used") or linevec.front().starts_with("D3D Dedicated Memory Used")) {
-							gpus[gpu_name].mem_used = std::stoll(linevec.at(2)) << 20ll;
+							gpus[gpu_name].mem_used = Sensors::dataBytes(linevec.at(2));
 							hasMemory = true;
 							gpus[gpu_name].cpu_gpu = false;
 						}
 						else if (not hasMemory and linevec.front() == "D3D Shared Memory Used") {
-							gpus[gpu_name].mem_used = std::stoll(linevec.at(2)) << 20ll;							
+							gpus[gpu_name].mem_used = Sensors::dataBytes(linevec.at(2));							
 							gpus[gpu_name].cpu_gpu = true;
 						}
 						//? Gpu mem total
 						else if (linevec.front().starts_with("GPU Memory Total") or linevec.front().starts_with("D3D Dedicated Memory Total")) {
-							gpus[gpu_name].mem_total = std::stoll(linevec.at(2)) << 20ll;
+							gpus[gpu_name].mem_total = Sensors::dataBytes(linevec.at(2));
 						}
 					}
 					else {
+						//? Motherboard sensors: Super I/O temperatures, voltages and fans, plus DIMM temperatures
+						if ((cur_id == "SuperIO" or (cur_id == "Memory" and linevec.front().starts_with("DIMM #")))
+							and not linevec.at(2).empty()
+							and (linevec.at(1) == "Temperature" or linevec.at(1) == "Voltage" or linevec.at(1) == "Fan")) {
+							stats.Board.push_back({linevec.front(), linevec.at(1), std::stod(linevec.at(2))});
+						}
 						//? Cpu clock - using highest found value because an average of all cores doesn't do well on systems with efficiency cores
 						if ((linevec.front().starts_with("CPU Core") or linevec.front().starts_with("Core #")) and linevec.at(1) == "Clock") {
 							int clock = std::stoi(linevec.at(2));
@@ -475,17 +590,10 @@ namespace Cpu {
 
 			if (ohmr_init) { ohmr_init = false; return; }
 		}
-	#else
-		has_OHMR = false;
-		has_gpu = false;
-		got_sensors = false;
-		return;
-	#endif
 	}
 
 	void OHMR_init() {
-	#ifdef LHM_Enabled
-		string output = FetchLHMReport();
+		string output = Sensors::fetchReport();
 		if (output.empty()) {
 			has_OHMR = false;
 			return;
@@ -589,15 +697,6 @@ namespace Cpu {
 		}
 
 		Cpu::core_mapping = core_map;
-
-		
-
-#else
-		has_OHMR = false;
-		has_gpu = false;
-		got_sensors = false;
-		return;
-#endif
 	}
 
 	////* Background thread for Nvidia SMI
@@ -985,19 +1084,25 @@ namespace Shared {
 
 		clkTck = 100;
 
-	#ifdef LHM_Enabled
-		init_status("Libre Hardware Monitor Init");
-		//? Start up background thread for Libre Hardware Monitor
+		//? Sensor source: the btop4win-sensors bridge when it is publishing, else the in-process LHM DLL (*-LHM builds)
+		Sensors::source = Sensors::Source::none;
 		if (Config::bools.at("enable_ohmr")) {
+			init_status("Sensors Init");
+			if (Sensors::Bridge::read(nullptr, nullptr))
+				Sensors::source = Sensors::Source::bridge;
+		#ifdef LHM_Enabled
+			else
+				Sensors::source = Sensors::Source::lhm;
+		#endif
+		}
+		if (Sensors::source != Sensors::Source::none) {
+			Logger::info("Sensor source: "s + Sensors::sourceName());
 			Cpu::OHMR_init();
 			if (Cpu::has_OHMR) std::thread(Cpu::OHMR_collect).detach();
 		}
 		else {
 			Cpu::has_OHMR = false;
 		}
-	#else
-		Cpu::has_OHMR = false;
-	#endif
 
 		init_status("CPU Init");
 		//? Init for namespace Cpu
@@ -1358,12 +1463,47 @@ namespace Mem {
 		return static_cast<int64_t>(memstat.ullTotalPhys);
 	}
 
+	//* Picks the board sensors to show: the comma separated names in <wanted>, in that order, or when empty every named
+	//* temperature and voltage plus the spinning fans (generic channels like "Temperature #3" are skipped).
+	vector<Cpu::BoardSensor> select_board_sensors(const vector<Cpu::BoardSensor>& all, const string& wanted) {
+		vector<Cpu::BoardSensor> out;
+		if (wanted.empty()) {
+			for (const string type : {"Temperature", "Voltage", "Fan"}) {
+				for (const auto& s : all) {
+					if (s.type != type) continue;
+					if (s.name.starts_with("Temperature #") or s.name.starts_with("Voltage #") or s.name.starts_with("Fan #")) continue;
+					if (s.type == "Fan" and s.value < 1) continue;
+					out.push_back(s);
+				}
+			}
+			return out;
+		}
+		for (auto name : ssplit(wanted, ',')) {
+			while (not name.empty() and name.front() == ' ') name.erase(0, 1);
+			while (not name.empty() and name.back() == ' ') name.pop_back();
+			if (auto it = rng::find_if(all, [&](const auto& s) { return s.name == name; }); it != all.end())
+				out.push_back(*it);
+		}
+		return out;
+	}
+
 	auto collect(const bool no_update) -> mem_info& {
 		if (Runner::stopping or (no_update and not current_mem.percent.at("used").empty())) return current_mem;
 		
 		auto& show_swap = Config::getB("show_page");
 		auto& show_disks = Config::getB("show_disks");
 		auto& mem = current_mem;
+
+		if (Cpu::has_OHMR and show_disks and Config::getB("show_board_sensors")) {
+			vector<Cpu::BoardSensor> board;
+			{
+				std::lock_guard lck(Cpu::OHMRmutex);
+				board = Cpu::OHMRrawStats.Board;
+			}
+			mem.board = select_board_sensors(board, Config::getS("board_sensors"));
+		}
+		else
+			mem.board.clear();
 
 		if (Cpu::has_OHMR and Cpu::has_gpu and Config::getB("show_gpu")) {
 			std::lock_guard lck(Cpu::OHMRmutex);
