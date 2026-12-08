@@ -1,4 +1,4 @@
-## Unreleased
+## v1.0.8
 
 * Added: `sensors/` - btop4win-sensors, an elevated LibreHardwareMonitor publisher (logon task) that shares sensor readings over shared memory, so btop4win gets CPU temps/clock and GPU stats without running elevated
 * Added: btop4win reads the btop4win-sensors bridge when it is running, before falling back to the LHM DLL in `*-LHM` builds; a stale or restarting bridge no longer disables sensors

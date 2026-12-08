@@ -10,7 +10,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>btop4win-sensors</AssemblyName>
     <RootNamespace>Btop4winSensors</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>1.0.8</Version>
     <InvariantGlobalization>true</InvariantGlobalization>
     <SelfContained>false</SelfContained>
   </PropertyGroup>
